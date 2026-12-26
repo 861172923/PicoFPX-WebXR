@@ -6225,6 +6225,7 @@ errors ${window.__errors.length}${window.__errors.length?`
   let installed=false;
   let activeSession=null;
   let savedQuality=null;
+  let xrPlayerUpdate=null;
   function buttonPressed(gp,index){const b=gp&&gp.buttons&&gp.buttons[index];return !!(b&&(b.pressed||b.value>.4));}
   function axis(gp,index){const a=gp&&gp.axes||[];return deadzone(a.length>=4?a[index+2]:a[index]||0);}
   function installInput(g,session){
@@ -6298,6 +6299,8 @@ errors ${window.__errors.length}${window.__errors.length?`
       input.update=baseUpdate;input.endFrame=baseEnd;input.down=baseDown;input.pressed=basePressed;
       input.requestLock=baseRequestLock||(()=>{});input.exitLock=baseExitLock||(()=>{});input.describeMode=baseDescribe||(()=>"");input.mode="lock";input.gamepad=false;
       installed=false;activeSession=null;
+      if(xrPlayerUpdate&&g.player){g.player.update=xrPlayerUpdate;xrPlayerUpdate=null;}
+      g.__picoXRSyncReferenceSpace=null;
       try{if(savedQuality&&g.render&&g.render.setQuality)g.render.setQuality(savedQuality)}catch(error){console.warn("[xr] quality restore failed",error)}
       try{if(g.renderer.xr.setFramebufferScaleFactor)g.renderer.xr.setFramebufferScaleFactor(1)}catch{}
       g.renderer.xr.enabled=false;
@@ -6311,11 +6314,16 @@ errors ${window.__errors.length}${window.__errors.length?`
     const base=xr&&xr.getReferenceSpace&&xr.getReferenceSpace();
     const player=g.player;
     if(!base||!player||typeof XRRigidTransform==="undefined")return;
-    try{
-      const yaw=player.yaw||0;
-      const orientation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
-      xr.setReferenceSpace(base.getOffsetReferenceSpace(new XRRigidTransform({x:player.pos.x,y:0,z:player.pos.z},orientation)));
-    }catch(error){console.warn("[xr] reference-space alignment skipped",error)}
+    const sync=()=>{
+      if(!player.pos||typeof XRRigidTransform==="undefined")return;
+      try{
+        const yaw=player.yaw||0;
+        const orientation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+        xr.setReferenceSpace(base.getOffsetReferenceSpace(new XRRigidTransform({x:player.pos.x,y:0,z:player.pos.z},orientation)));
+      }catch(error){console.warn("[xr] reference-space sync skipped",error)}
+    };
+    g.__picoXRSyncReferenceSpace=sync;
+    sync();
   }
   async function enter(){
     const g=window.__G;
@@ -6339,6 +6347,10 @@ errors ${window.__errors.length}${window.__errors.length?`
       try{if(g.audio&&g.audio.resume)g.audio.resume()}catch(error){console.warn("[xr] audio resume skipped",error)}
       if(g.game&&["title","dead","complete"].includes(g.game.state))g.game.start({skipIntro:true});
       alignReferenceSpace(g);
+      if(g.player&&g.player.update&&!xrPlayerUpdate){
+        xrPlayerUpdate=g.player.update;
+        g.player.update=function(dt){xrPlayerUpdate.call(g.player,dt);if(g.__picoXRSyncReferenceSpace)g.__picoXRSyncReferenceSpace();};
+      }
       button.textContent="退出 Pico VR";button.style.display="block";
     }catch(error){
       console.warn("[xr] failed",error);
